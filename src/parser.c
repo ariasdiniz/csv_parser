@@ -1,150 +1,94 @@
 #include "../csvparser.h"
-
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static char **allocateparsedarray(void) {
-    char **fields = (char **)calloc(CSV_PARSER_MAX_FIELDS, sizeof(char *));
-    if (fields == NULL) {
-        return NULL;
+static int allocateparsedarray(char **fields) {
+  for (int i = 0; i < CSV_PARSER_MAX_FIELDS; i++) {
+    fields[i] = malloc(CSV_PARSER_MAX_FIELD_LEN * sizeof(char));
+    if (fields[i] == NULL) {
+      for (int j = 0; j < i; j++) {
+        free(fields[j]);
+      }
+      return 0;
     }
-
-    for (int i = 0; i < CSV_PARSER_MAX_FIELDS; i++) {
-        fields[i] = (char *)calloc(CSV_PARSER_MAX_FIELD_LEN, sizeof(char));
-        if (fields[i] == NULL) {
-            for (int j = 0; j < i; j++) {
-                free(fields[j]);
-            }
-            free(fields);
-            return NULL;
-        }
-    }
-    return fields;
+    memset(fields[i], '\0', CSV_PARSER_MAX_FIELD_LEN * sizeof(char));
+  }
+  return 1;
 }
 
 char *readline(FILE *file, char *line) {
-    int allocated_here = 0;
-    if (file == NULL) {
-        return NULL;
-    }
-    if (line == NULL) {
-        line = (char *)malloc(CSV_PARSER_MAX_LINE_LENGTH);
-        if (line == NULL) {
-            return NULL;
-        }
-        allocated_here = 1;
-    }
-
-    if (fgets(line, CSV_PARSER_MAX_LINE_LENGTH, file) == NULL) {
-        if (allocated_here) {
-            free(line);
-        }
-        return NULL;
-    }
-
-    /* Do not silently return a truncated physical line. */
-    size_t length = strlen(line);
-    if (length == CSV_PARSER_MAX_LINE_LENGTH - 1 &&
-        line[length - 1] != '\n') {
-        int ch = fgetc(file);
-        if (ch != EOF && ch != '\n') {
-            while ((ch = fgetc(file)) != '\n' && ch != EOF) {
-                /* Discard the remainder so the next call starts on a new line. */
-            }
-            if (allocated_here) {
-                free(line);
-            }
-            return NULL;
-        }
-    }
-    return line;
-}
-
-void freeparsedline(char **line) {
-    if (line == NULL) {
-        return;
-    }
-    for (int i = 0; i < CSV_PARSER_MAX_FIELDS; i++) {
-        free(line[i]);
-    }
+  if (file == NULL) {
+    return NULL;
+  }
+  line = line == NULL ? (char *)malloc(sizeof(char) * CSV_PARSER_MAX_LINE_LENGTH) : line;
+  if (line == NULL) {
+    return NULL;
+  }
+  if (fgets(line, CSV_PARSER_MAX_LINE_LENGTH, file) == NULL) {
     free(line);
+    return NULL;
+  }
+  return line;
 }
 
 char **parseline(char *line, char *col_separator, char **buffer) {
-    if (line == NULL) {
+  int allocated_buffer = 0;
+  if (line == NULL) {
+    return NULL;
+  }
+  if (buffer == NULL) {
+    buffer = malloc(CSV_PARSER_MAX_FIELDS * sizeof(char *));
+    if (buffer == NULL) {
+      return NULL;
+    }
+    allocated_buffer = 1;
+    if (!allocateparsedarray(buffer)) {
+      free(buffer);
+      return NULL;
+    }
+  }
+  char *col_sep = (col_separator == NULL) ? "," : col_separator;
+  int flag = 0, current_index = 0, field_index = 0;
+  char *current_item = buffer[0];
+
+  for (int i = 0; line[i] != '\0' && line[i] != '\n'; i++) {
+    if (line[i] == '"' && !flag) {
+      flag |= CSV_PARSER_QUOTE_FLAG;
+    } else if (line[i] == '"' && flag) {
+      flag &= ~CSV_PARSER_QUOTE_FLAG;
+    }
+    if (line[i] == *col_sep && !flag) {
+      field_index++;
+      if (field_index >= CSV_PARSER_MAX_FIELDS) {
+        if (allocated_buffer) {
+          freeparsedline(buffer);
+        }
         return NULL;
-    }
-
-    const char separator = (col_separator == NULL || col_separator[0] == '\0')
-        ? ',' : col_separator[0];
-    const int owns_buffer = (buffer == NULL);
-    char **fields = owns_buffer ? allocateparsedarray() : buffer;
-    if (fields == NULL) {
+      }
+      current_index = 0;
+      current_item = buffer[field_index];
+    } else {
+      if (current_index >= CSV_PARSER_MAX_FIELD_LEN - 1) {
+        if (allocated_buffer) {
+          freeparsedline(buffer);
+        }
         return NULL;
+      }
+      current_item[current_index] = line[i];
+      current_item[current_index + 1] = '\0';
+      current_index++;
     }
+  }
+  return buffer;
+}
 
-    if (!owns_buffer) {
-        for (int i = 0; i < CSV_PARSER_MAX_FIELDS; i++) {
-            if (fields[i] == NULL) {
-                return NULL;
-            }
-            fields[i][0] = '\0';
-        }
-    }
-
-    int field_index = 0;
-    size_t field_length = 0;
-    int in_quotes = 0;
-    int at_field_start = 1;
-
-    for (size_t i = 0; line[i] != '\0' && line[i] != '\n' && line[i] != '\r'; i++) {
-        const char ch = line[i];
-
-        if (ch == '"' && at_field_start && !in_quotes) {
-            in_quotes = 1;
-            at_field_start = 0;
-            continue;
-        }
-
-        if (ch == '"' && in_quotes) {
-            if (line[i + 1] == '"') {
-                if (field_length >= CSV_PARSER_MAX_FIELD_LEN - 1) {
-                    if (owns_buffer) freeparsedline(fields);
-                    return NULL;
-                }
-                fields[field_index][field_length++] = '"';
-                fields[field_index][field_length] = '\0';
-                i++;
-            } else {
-                in_quotes = 0;
-            }
-            continue;
-        }
-
-        if (ch == separator && !in_quotes) {
-            field_index++;
-            if (field_index >= CSV_PARSER_MAX_FIELDS) {
-                if (owns_buffer) freeparsedline(fields);
-                return NULL;
-            }
-            field_length = 0;
-            at_field_start = 1;
-            continue;
-        }
-
-        if (field_length >= CSV_PARSER_MAX_FIELD_LEN - 1) {
-            if (owns_buffer) freeparsedline(fields);
-            return NULL;
-        }
-        fields[field_index][field_length++] = ch;
-        fields[field_index][field_length] = '\0';
-        at_field_start = 0;
-    }
-
-    if (in_quotes) {
-        if (owns_buffer) freeparsedline(fields);
-        return NULL;
-    }
-
-    return fields;
+void freeparsedline(char **line) {
+  if (line == NULL) {
+    return;
+  }
+  for (int i = 0; i < CSV_PARSER_MAX_FIELDS; i++) {
+    free(line[i]);
+  }
+  free(line);
 }
