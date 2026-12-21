@@ -91,6 +91,41 @@ void test_parseline_empty_input() {
   printf("Test parseline with empty input passed\n");
 }
 
+void test_parseline_field_length_limit() {
+  char line[CSV_PARSER_MAX_FIELD_LEN + 1];
+  char **result = NULL;
+
+  memset(line, 'x', CSV_PARSER_MAX_FIELD_LEN);
+  line[CSV_PARSER_MAX_FIELD_LEN - 1] = '\0';
+  result = parseline(line, NULL, NULL);
+  assert(result != NULL);
+  assert(strlen(result[0]) == CSV_PARSER_MAX_FIELD_LEN - 1);
+  freeparsedline(result);
+
+  line[CSV_PARSER_MAX_FIELD_LEN - 1] = 'x';
+  line[CSV_PARSER_MAX_FIELD_LEN] = '\0';
+  result = parseline(line, NULL, NULL);
+  assert(result == NULL);
+  printf("Test parseline field length limit passed\n");
+}
+
+void test_parseline_field_count_limit() {
+  char line[CSV_PARSER_MAX_FIELDS * 2 + 2];
+  char **result = NULL;
+  int index = 0;
+
+  for (int i = 0; i < CSV_PARSER_MAX_FIELDS; i++) {
+    line[index++] = 'x';
+    line[index++] = ',';
+  }
+  line[index++] = 'x';
+  line[index] = '\0';
+
+  result = parseline(line, NULL, NULL);
+  assert(result == NULL);
+  printf("Test parseline field count limit passed\n");
+}
+
 int main() {
   test_readline_non_empty_file();
   test_readline_empty_file();
@@ -100,5 +135,7 @@ int main() {
   test_parseline_custom_separator();
   test_parseline_with_quotes();
   test_parseline_empty_input();
+  test_parseline_field_length_limit();
+  test_parseline_field_count_limit();
   printf("All tests passed!\n");
 }

@@ -3,6 +3,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int allocateparsedarray(char **fields) {
+  for (int i = 0; i < CSV_PARSER_MAX_FIELDS; i++) {
+    fields[i] = malloc(CSV_PARSER_MAX_FIELD_LEN * sizeof(char));
+    if (fields[i] == NULL) {
+      for (int j = 0; j < i; j++) {
+        free(fields[j]);
+      }
+      return 0;
+    }
+    memset(fields[i], '\0', CSV_PARSER_MAX_FIELD_LEN * sizeof(char));
+  }
+  return 1;
+}
 
 char *readline(FILE *file, char *line) {
   if (file == NULL) {
@@ -19,20 +32,8 @@ char *readline(FILE *file, char *line) {
   return line;
 }
 
-void allocateparsedarray(char **fields) {
-  for (int i = 0; i < CSV_PARSER_MAX_FIELDS; i++) {
-    fields[i] = malloc(CSV_PARSER_MAX_FIELD_LEN * sizeof(char));
-    if (fields[i] == NULL) {
-      for (int j = 0; j < i; j++) {
-        free(fields[j]);
-      }
-      free(fields);
-    }
-    memset(fields[i], '\0', CSV_PARSER_MAX_FIELD_LEN * sizeof(char));
-  }
-}
-
 char **parseline(char *line, char* col_separator, char **buffer) {
+  int allocated_buffer = 0;
   if (line == NULL) {
     return NULL;
   }
@@ -41,7 +42,11 @@ char **parseline(char *line, char* col_separator, char **buffer) {
     if (buffer == NULL) {
       return NULL;
     }
-    allocateparsedarray(buffer);
+    allocated_buffer = 1;
+    if (!allocateparsedarray(buffer)) {
+      free(buffer);
+      return NULL;
+    }
   }
   char *col_sep = (col_separator == NULL) ? "," : col_separator;
   int flag = 0, current_index = 0, field_index = 0;
@@ -54,11 +59,22 @@ char **parseline(char *line, char* col_separator, char **buffer) {
       flag &= ~CSV_PARSER_QUOTE_FLAG;
     }
     if (line[i] == *col_sep && !flag) {
-      buffer[field_index] = current_item;
       field_index++;
+      if (field_index >= CSV_PARSER_MAX_FIELDS) {
+        if (allocated_buffer) {
+          freeparsedline(buffer);
+        }
+        return NULL;
+      }
       current_index = 0;
       current_item = buffer[field_index];
     } else {
+      if (current_index >= CSV_PARSER_MAX_FIELD_LEN - 1) {
+        if (allocated_buffer) {
+          freeparsedline(buffer);
+        }
+        return NULL;
+      }
       current_item[current_index] = line[i];
       current_item[current_index + 1] = '\0';
       current_index++;
@@ -66,8 +82,12 @@ char **parseline(char *line, char* col_separator, char **buffer) {
   }
   return buffer;
 }
+
 void freeparsedline(char **line) {
-  for (int i=0; i<CSV_PARSER_MAX_FIELDS; i++) {
+  if (line == NULL) {
+    return;
+  }
+  for (int i = 0; i < CSV_PARSER_MAX_FIELDS; i++) {
     free(line[i]);
   }
   free(line);
