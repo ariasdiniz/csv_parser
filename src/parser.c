@@ -21,7 +21,7 @@ char *readline(FILE *file, char *line) {
   if (file == NULL) {
     return NULL;
   }
-  line = line == NULL ? (char *)malloc(sizeof(char) * CSV_PARSER_MAX_LINE_LENGTH) : line;
+  line = line == NULL ? (char *)malloc(sizeof(char)*CSV_PARSER_MAX_LINE_LENGTH) : line;
   if (line == NULL) {
     return NULL;
   }
@@ -32,7 +32,7 @@ char *readline(FILE *file, char *line) {
   return line;
 }
 
-char **parseline(char *line, char *col_separator, char **buffer) {
+char **parseline(char *line, char* col_separator, char **buffer) {
   int allocated_buffer = 0;
   if (line == NULL) {
     return NULL;
@@ -53,9 +53,9 @@ char **parseline(char *line, char *col_separator, char **buffer) {
   char *current_item = buffer[0];
 
   for (int i = 0; line[i] != '\0' && line[i] != '\n'; i++) {
-    if (line[i] == '"' && !flag) {
+    if (line[i] == '\"' && !flag) {
       flag |= CSV_PARSER_QUOTE_FLAG;
-    } else if (line[i] == '"' && flag) {
+    } else if (line[i] == '\"' && flag) {
       flag &= ~CSV_PARSER_QUOTE_FLAG;
     }
     if (line[i] == *col_sep && !flag) {
